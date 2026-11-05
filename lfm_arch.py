@@ -18,7 +18,7 @@ class LFM2350M(nn.Module):
         ])
         self.norm_out = RMSNorm(config.d_model, dtype=config.dtype)
         self.lin_out = nn.Linear(
-            config.d_model, config.n_vocab, dtype=config.dtype
+            config.d_model, config.n_vocab, dtype=config.dtype, bias=False
         )
 
         cos, sin = compute_rope(
