@@ -2,3 +2,5 @@ model.safetensors
 tests
 .cache/
 __pycache__/
+*.ipynb
+*.txt
