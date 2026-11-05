@@ -1,2 +1,4 @@
 model.safetensors
 tests
+.cache/
+__pycache__/
