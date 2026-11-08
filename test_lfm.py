@@ -46,7 +46,6 @@ parser.add_argument("--threads", type=int, default=0, help="OpenMP threads (0 = 
 parser.add_argument("--skip-weights", action="store_true", help="skip Gate 0 weight identity check")
 args = parser.parse_args()
 
-
 def set_cpp_compiler_path():
     """Use Homebrew LLVM clang for compiling the C archive (working -fopenmp),
     but leave CXX unset so torch builds the .cpp binder with the default
@@ -86,7 +85,6 @@ extra_cflags, extra_ldflags = get_gemm_import_flags_by_arch()
 # compiler — mirroring lfm-built-for-C/Makefile — and the .cpp binder links it.
 C_DIR = ROOT / "lfm-built-for-C"
 
-
 def get_c_include_flags():
     return [
         f"-I{C_DIR}", f"-I{C_DIR / 'model'}", f"-I{C_DIR / 'model' / 'backbone'}",
@@ -118,6 +116,29 @@ def build_c_archive(cflags):
 
 torch_lib_dir = Path(torch.__file__).parent / "lib"
 omp_include = Path(torch.__file__).parent / "include"
+
+
+def clear_stale_build_lock():
+    """torch's FileBaton (used inside load()) leaves build_directory/lock
+    behind when a run is killed mid-build, and FileBaton.wait() then polls
+    it forever — load() hangs indefinitely. This test is single-instance:
+    remove the lock unless another test_lfm.py process is alive."""
+    lock = (ROOT / ".cache" / "lfm_c_build") / "lock"
+    if not lock.exists():
+        return
+    try:
+        from subprocess import run as _run
+        pids = _run(["pgrep", "-f", "test_lfm.py"],
+                    capture_output=True, text=True).stdout.split()
+    except FileNotFoundError:  # pgrep unavailable — leave the lock alone
+        return
+    if any(int(p) != os.getpid() for p in pids):
+        return  # a concurrent instance may own it
+    lock.unlink(missing_ok=True)
+    print(">>> removed stale torch build lock (a previous run was killed mid-load)")
+
+
+clear_stale_build_lock()
 
 module = load(
     name="lfm_c",
