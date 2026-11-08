@@ -28,15 +28,16 @@ class GQAttention(nn.Module):
         self.group_size = config.heads // config.nkv_groups
 
     def forward(self, x, cos, sin, mask=None):
+        batch, seq_len, _ = x.shape
         dtype = x.dtype
         q, k, v = (
             self.Wq(x),
             self.Wk(x),
             self.Wv(x),
         )
-        q = q.view(*q.shape[:2], self.heads, -1)
-        k = k.view(*k.shape[:2], self.nkv_groups, -1)
-        v = v.view(*v.shape[:2], self.nkv_groups, -1)
+        q = q.view(batch, seq_len, self.heads, -1)
+        k = k.view(batch, seq_len, self.nkv_groups, -1)
+        v = v.view(batch, seq_len, self.nkv_groups, -1)
         q, k, v = (
             q.transpose(1, 2),
             k.transpose(1, 2),
@@ -50,6 +51,6 @@ class GQAttention(nn.Module):
         )
         out = SDPA(q, k, v, mask, dtype=dtype)
         out = out.transpose(1, 2)
-        out = out.contiguous().view(*out.shape[:2], -1)
+        out = out.contiguous().view(batch, seq_len, -1)
         out = self.Wo(out)
         return out
