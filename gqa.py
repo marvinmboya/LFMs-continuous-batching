@@ -1,6 +1,7 @@
 import torch 
 import torch.nn as nn
 from functools import partial 
+import torch.nn.functional as F
 
 from lfm_norm import RMSNorm
 from lfm_rope import apply_rope
@@ -23,6 +24,7 @@ class GQAttention(nn.Module):
         self.Wv = lin(config.d_model, kv_d_out) 
         self.Wo = lin(d_out, config.d_model)
 
+        self.scale = config.head_dim ** -0.5
         self.heads = config.heads
         self.nkv_groups = config.nkv_groups
         self.group_size = config.heads // config.nkv_groups
@@ -49,7 +51,8 @@ class GQAttention(nn.Module):
             k.repeat_interleave(self.group_size, dim=1),
             v.repeat_interleave(self.group_size, dim=1)
         )
-        out = SDPA(q, k, v, mask, dtype=dtype)
+        # out = SDPA(q, k, v, mask, dtype=dtype)
+        out = F.scaled_dot_product_attention(q, k, v, is_causal=True, scale=self.scale)
         out = out.transpose(1, 2)
         out = out.contiguous().view(batch, seq_len, -1)
         out = self.Wo(out)
