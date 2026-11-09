@@ -8,6 +8,9 @@ from lfm_arch import LFM2350M
 from safetensors.torch import load_file
 from lfm_weight import transferLFMWeights
 
+import sys
+ex = lambda: sys.exit(0)
+
 SEED = 42; torch.random.manual_seed(SEED)
 
 from transformers import AutoModelForCausalLM
@@ -52,6 +55,14 @@ def register_and_run_hook(model, layers, executed):
 ref_executed = {}; cus_executed = {}
 register_and_run_hook(ref_model, ref_layers, ref_executed)
 register_and_run_hook(cus_model, cus_layers, cus_executed)
+from lfm_tokenizer import Lfm2Tokenizer
+tokenizer = Lfm2Tokenizer("tokenizer.json")
+ids = tokenizer.encode("2 + 2")
+ids_t = torch.tensor(ids).unsqueeze(0)
+ref_out = ref_model(ids_t).logits
+cus_out = cus_model(ids_t)
+torch.testing.assert_close(ref_out, cus_out, rtol=0, atol=0)
+ex()
 
 def compare_tensors(expected, actual):
     a = expected.float(); b = actual.float()

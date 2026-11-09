@@ -10,7 +10,11 @@ from torch.fx import symbolic_trace
 
 model_id = "LiquidAI/LFM2-350M"
 tokenizer = AutoTokenizer.from_pretrained(model_id)
-model = AutoModelForCausalLM.from_pretrained(model_id, device_map="cpu", dtype="bfloat16")
+model = AutoModelForCausalLM.from_pretrained(
+    "./", use_safetensors=True,
+    device_map="cpu", 
+    torch_dtype="bfloat16"
+)
 model.eval()
 
 from lfm_arch import LFM2350M
@@ -18,7 +22,9 @@ from lfm_config import LFM2Config
 from lfm_weight import transferLFMWeights
 
 from safetensors.torch import load_file
-my_model = LFM2350M(LFM2Config)
+config = LFM2Config()
+my_model = LFM2350M(config)
+my_model(torch.tensor([[1,3,4,5,65,7,8,9,9]]))
 pretrained_state_dict = load_file("model.safetensors")
 transferLFMWeights(my_model, pretrained_state_dict)
 del pretrained_state_dict
@@ -51,8 +57,6 @@ def save(lines: list[str], f_name: str):
 # save(executed_a, "hooks_a.txt") # save(executed_b, "hooks_b.txt")
 
 ids = torch.tensor([[1]], dtype=torch.int64)
-# print(model.get_submodule('model.layers.0')(ids))
-# print(getattr(my_model, 'backbones.0')(ids))
 
 def inter_out(model: nn.Module, layer: str, ids: torch.Tensor):
     res = None
@@ -80,17 +84,33 @@ def compare_tensors(expected, actual):
     print("Relative L2 error:", relative_l2.item())
     print("Cosine similarity:", cosine.item())
 
-for i in range(0):
-    print("layer ", i + 1)
+# with torch.inference_mode():
+#     expected = model.get_submodule('model.layers.0.operator_norm')(ids)
+#     actual = my_model.get_submodule('backbones.0.norm1')(ids)
+#     print(expected, actual)
+#     compare_tensors(expected, actual)
+#     torch.testing.assert_close(expected, actual, atol=0, rtol=0)
+
+for i in range(16):
+    print("layer ", i)
     expected = inter_out(model, f'model.layers.{i}', ids)
     actual = inter_out(my_model, f'backbones.{i}', ids)
-    # torch.testing.assert_close(expected, actual, rtol=1e-3, atol=1e-3)
+    torch.testing.assert_close(expected, actual, rtol=1e-5, atol=1e-5)
     compare_tensors(expected, actual)
     # print(expected.argmax(dim=-1), actual.argmax(dim=-1))
 
-expected = inter_out(model, f'model.layers.2', ids)
-actual = inter_out(my_model, f'backbones.2', ids)
-torch.testing.assert_close(expected, actual, rtol=3e-3, atol=3e-3)
+print(">"*50)
+torch.random.manual_seed(42)
+with torch.inference_mode():
+    expected = model(ids).logits
+    actual = my_model(ids)
+    print(expected.argmax(dim=-1), actual.argmax(dim=-1), F.cosine_similarity(
+            expected.flatten().unsqueeze(0),
+            actual.flatten().unsqueeze(0)
+        ))
+a = expected.float()
+b = actual.float()
+torch.testing.assert_close(expected, actual, atol=0, rtol=0)
 ex()
 
 prompt = "What is the capital of Finland?"
@@ -98,12 +118,3 @@ input_ids = tokenizer.apply_chat_template(
     [{"role": "user", "content": prompt}],
     add_generation_prompt=True,
     return_tensors="pt", tokenize=True).to(model.device)
-
-# print(tokenizer.decode(output[0], skip_special_tokens=False))
-# output = model.generate(input_ids['input_ids'],
-#     do_sample=True, temperature=0.3, min_p=0.15,
-#     repetition_penalty=1.05, max_new_tokens=1)
-# with torch.inference_mode():
-#     traced_embed = symbolic_trace(model.model.layers[0].embedding)
-#     print(traced_embed.code)
-# print(model.model.embed_tokens) # print(model.model.layers[0].conv.out_proj)

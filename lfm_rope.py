@@ -4,9 +4,10 @@ def compute_rope(
         context_len, head_dim, 
         theta_base = 10_000, dtype = torch.float32
     ):
-    thetas = 1 / (theta_base ** (
-        torch.arange(0, head_dim, 2, dtype = torch.float32) / head_dim
-    ))
+    thetas = theta_base ** (
+        -torch.arange(0, head_dim, 2, dtype = dtype).float() / head_dim
+    )
+    m = torch.arange(context_len, dtype=dtype)
     m = torch.arange(context_len, dtype=torch.float32)
     mthetas = torch.outer(m, thetas)
     freqs = torch.cat([mthetas, mthetas],dim=1)
