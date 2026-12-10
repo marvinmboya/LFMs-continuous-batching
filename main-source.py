@@ -9,10 +9,9 @@ from lfm_decode import decode_next_token
 from lfm_tokenizer import Lfm2Tokenizer
 ex = lambda: sys.exit(0)
 
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from transformers import AutoModelForCausalLM
 
 model_id = "LiquidAI/LFM2-350M"
-tokenizer = AutoTokenizer.from_pretrained(model_id)
 
 if not Path("./model.safetensors").exists():
     from huggingface_hub import hf_hub_download
@@ -67,7 +66,7 @@ executed_b = get_layers_order_in_inference(my_model) # get_hooks(lambda x: my_mo
 save(executed_a, "order_of_layers_call_reference.txt")
 
 tokenizer = Lfm2Tokenizer("tokenizer.json")
-ids = tokenizer.encode("2 + 2")
+ids = tokenizer.encode("What is hello in Spanish?")
 ids = torch.tensor([[1]], dtype=torch.int64)
 
 def inter_out(model: nn.Module, layer: str, ids: torch.Tensor):
