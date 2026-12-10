@@ -1,30 +1,38 @@
+from pathlib import Path
+
 import torch, torch.nn as nn
 import torch.nn.functional as F
 from pprint import pprint
 import sys
+
+from lfm_decode import decode_next_token
+from lfm_tokenizer import Lfm2Tokenizer
 ex = lambda: sys.exit(0)
 
-from torchvision.models.feature_extraction import create_feature_extractor, get_graph_node_names
-from transformers import (AutoConfig, AutoTokenizer, AutoModelForCausalLM)
-from torch.fx import symbolic_trace
+from transformers import AutoTokenizer, AutoModelForCausalLM
 
 model_id = "LiquidAI/LFM2-350M"
 tokenizer = AutoTokenizer.from_pretrained(model_id)
+
+if not Path("./model.safetensors").exists():
+    from huggingface_hub import hf_hub_download
+    hf_hub_download(
+        repo_id =model_id, local_dir = "./",
+        filename = "model.safetensors",
+        revision="3dbef32")
+
 model = AutoModelForCausalLM.from_pretrained(
-    "./", use_safetensors=True,
-    device_map="cpu", 
-    torch_dtype="bfloat16"
-)
+    "./", use_safetensors=True, device_map="cpu",
+    torch_dtype="bfloat16")
 model.eval()
 
 from lfm_arch import LFM2350M
 from lfm_config import LFM2Config
 from lfm_weight import transferLFMWeights
 
-from safetensors.torch import load_file
 config = LFM2Config()
 my_model = LFM2350M(config)
-my_model(torch.tensor([[1,3,4,5,65,7,8,9,9]]))
+from safetensors.torch import load_file
 pretrained_state_dict = load_file("model.safetensors")
 transferLFMWeights(my_model, pretrained_state_dict)
 del pretrained_state_dict
@@ -40,7 +48,7 @@ def create_hook(name, executed, activations):
     return hook
 
 @torch.inference_mode()
-def get_hooks(model):
+def get_layers_order_in_inference(model):
     executed = []; activations = {}; handles = []
     for name, module in model.named_modules():
         handle = module.register_forward_hook(create_hook(name, executed, activations))
@@ -53,9 +61,13 @@ def get_hooks(model):
 def save(lines: list[str], f_name: str):
     with open(f_name, "w") as f:
         f.writelines(line + "\n" for line in lines)
-#executed_a = get_hooks(model)#executed_b = get_hooks(my_model)# get_hooks(lambda x: my_model(x, hybrid_cache))
-# save(executed_a, "hooks_a.txt") # save(executed_b, "hooks_b.txt")
 
+executed_a = get_layers_order_in_inference(model)
+executed_b = get_layers_order_in_inference(my_model) # get_hooks(lambda x: my_model(x, hybrid_cache))
+save(executed_a, "order_of_layers_call_reference.txt")
+
+tokenizer = Lfm2Tokenizer("tokenizer.json")
+ids = tokenizer.encode("2 + 2")
 ids = torch.tensor([[1]], dtype=torch.int64)
 
 def inter_out(model: nn.Module, layer: str, ids: torch.Tensor):
@@ -70,26 +82,13 @@ def inter_out(model: nn.Module, layer: str, ids: torch.Tensor):
 def compare_tensors(expected, actual):
     a = expected.float(); b = actual.float()
     diff = (a - b).abs()
-    relative_l2 = (
-        torch.linalg.vector_norm(a - b) /
-        torch.linalg.vector_norm(a).clamp_min(1e-8)
-    )
     cosine = F.cosine_similarity(
         a.flatten().unsqueeze(0),
         b.flatten().unsqueeze(0)
     )
     print("Max absolute error:", diff.max().item())
-    print("Mean absolute error:", diff.mean().item())
     print("RMSE:", diff.square().mean().sqrt().item())
-    print("Relative L2 error:", relative_l2.item())
     print("Cosine similarity:", cosine.item())
-
-# with torch.inference_mode():
-#     expected = model.get_submodule('model.layers.0.operator_norm')(ids)
-#     actual = my_model.get_submodule('backbones.0.norm1')(ids)
-#     print(expected, actual)
-#     compare_tensors(expected, actual)
-#     torch.testing.assert_close(expected, actual, atol=0, rtol=0)
 
 for i in range(16):
     print("layer ", i)
@@ -97,7 +96,6 @@ for i in range(16):
     actual = inter_out(my_model, f'backbones.{i}', ids)
     torch.testing.assert_close(expected, actual, rtol=1e-5, atol=1e-5)
     compare_tensors(expected, actual)
-    # print(expected.argmax(dim=-1), actual.argmax(dim=-1))
 
 print(">"*50)
 torch.random.manual_seed(42)
@@ -111,10 +109,10 @@ with torch.inference_mode():
 a = expected.float()
 b = actual.float()
 torch.testing.assert_close(expected, actual, atol=0, rtol=0)
-ex()
 
-prompt = "What is the capital of Finland?"
-input_ids = tokenizer.apply_chat_template(
-    [{"role": "user", "content": prompt}],
-    add_generation_prompt=True,
-    return_tensors="pt", tokenize=True).to(model.device)
+prompt = "What is the capital city of Massachusetts?"
+tokens = tokenizer.encode(prompt)
+tensor_tokens = torch.tensor(tokens, device = "cpu").unsqueeze(0)
+with torch.no_grad():
+    decode_next_token(model, tokenizer, tensor_tokens,
+    tokenizer.eos_token_id, temperature=0.3, max_tokens=100)
