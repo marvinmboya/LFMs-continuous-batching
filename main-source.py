@@ -97,22 +97,17 @@ for i in range(16):
     torch.testing.assert_close(expected, actual, rtol=1e-5, atol=1e-5)
     compare_tensors(expected, actual)
 
-print(">"*50)
 torch.random.manual_seed(42)
 with torch.inference_mode():
     expected = model(ids).logits
     actual = my_model(ids)
-    print(expected.argmax(dim=-1), actual.argmax(dim=-1), F.cosine_similarity(
-            expected.flatten().unsqueeze(0),
-            actual.flatten().unsqueeze(0)
-        ))
-a = expected.float()
-b = actual.float()
+
 torch.testing.assert_close(expected, actual, atol=0, rtol=0)
 
 prompt = "What is the capital city of Massachusetts?"
+
 tokens = tokenizer.encode(prompt)
 tensor_tokens = torch.tensor(tokens, device = "cpu").unsqueeze(0)
 with torch.no_grad():
-    decode_next_token(model, tokenizer, tensor_tokens,
+    decode_next_token(my_model, tokenizer, tensor_tokens,
     tokenizer.eos_token_id, temperature=0.3, max_tokens=100)
