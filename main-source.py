@@ -66,8 +66,8 @@ executed_b = get_layers_order_in_inference(my_model) # get_hooks(lambda x: my_mo
 save(executed_a, "order_of_layers_call_reference.txt")
 
 tokenizer = Lfm2Tokenizer("tokenizer.json")
-ids = tokenizer.encode("What is hello in Spanish?")
-ids = torch.tensor([[1]], dtype=torch.int64)
+ids = tokenizer.encode("What is the capital city of Massachusetts?")
+ids = torch.tensor(ids, dtype=torch.int64)[None]
 
 def inter_out(model: nn.Module, layer: str, ids: torch.Tensor):
     res = None
@@ -103,10 +103,6 @@ with torch.inference_mode():
 
 torch.testing.assert_close(expected, actual, atol=0, rtol=0)
 
-prompt = "What is the capital city of Massachusetts?"
-
-tokens = tokenizer.encode(prompt)
-tensor_tokens = torch.tensor(tokens, device = "cpu").unsqueeze(0)
 with torch.no_grad():
-    decode_next_token(my_model, tokenizer, tensor_tokens,
+    decode_next_token(my_model, tokenizer, ids,
     tokenizer.eos_token_id, temperature=0.3, max_tokens=100)
